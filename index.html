@@ -1,352 +1,641 @@
 <!DOCTYPE html>
-<html lang="tr" class="dark">
+<html lang="de" class="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Abonelik Yöneticisi Pro</title>
-    <!-- Tailwind CSS -->
+    <title>SubManager - Lokal & Sicher</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Inter Font -->
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
-    <!-- Firebase SDK -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { 
-            getAuth, 
-            signInAnonymously, 
-            signInWithCustomToken, 
-            onAuthStateChanged 
-        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { 
-            getFirestore, 
-            doc, 
-            addDoc, 
-            updateDoc, 
-            deleteDoc, 
-            onSnapshot, 
-            collection, 
-            query,
-            orderBy 
-        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #6366f1; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white min-h-screen transition-colors duration-300">
 
-        // --- Yapılandırma ---
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'sub-manager-app';
-        const firebaseConfig = typeof __firebase_config !== 'undefined' 
-            ? JSON.parse(__firebase_config) 
-            : { apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "" };
+    <div id="app" class="max-w-5xl mx-auto px-4 py-8">
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-center mb-10 gap-4">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                </div>
+                <h1 class="text-2xl font-black tracking-tight">SubManager<span class="text-indigo-600">.</span></h1>
+            </div>
+            
+            <div class="flex items-center space-x-3">
+                <button onclick="toggleDarkMode()" class="p-2.5 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
+                    <svg id="sun-icon" class="w-5 h-5 hidden dark:block text-yellow-400" fill="currentColor" viewBox="0 0 20 20"><path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0z"></path></svg>
+                    <svg id="moon-icon" class="w-5 h-5 dark:hidden text-slate-600" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path></svg>
+                </button>
+                <div class="h-8 w-[1px] bg-slate-200 dark:bg-slate-800 hidden md:block"></div>
+                <input type="file" id="csv-import" accept=".csv" class="hidden" onchange="importFromCSV(event)">
+                <button onclick="document.getElementById('csv-import').click()" class="flex items-center space-x-2 text-sm font-bold text-indigo-600 dark:text-indigo-400 hover:opacity-80 px-3 py-2 rounded-lg transition-all">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
+                    <span>Import</span>
+                </button>
+                <button onclick="exportToCSV()" class="flex items-center space-x-2 text-sm font-bold text-emerald-600 dark:text-emerald-400 hover:opacity-80 px-3 py-2 rounded-lg transition-all">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                    <span>Export</span>
+                </button>
+            </div>
+        </header>
 
-        let app, db, auth, userId;
+        <!-- Stats Overview -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+            <div class="bg-indigo-600 rounded-3xl p-6 text-white shadow-xl shadow-indigo-500/20 transform hover:scale-[1.02] transition-transform">
+                <p class="text-indigo-100 text-xs font-bold uppercase tracking-widest mb-1">Monatliche Kosten</p>
+                <h2 id="total-monthly" class="text-4xl font-black">0,00 €</h2>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <p class="text-slate-400 dark:text-slate-500 text-xs font-bold uppercase tracking-widest mb-1">Jährlich (geschätzt)</p>
+                <h2 id="total-yearly" class="text-4xl font-black text-slate-800 dark:text-white">0,00 €</h2>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <p class="text-slate-400 dark:text-slate-500 text-xs font-bold uppercase tracking-widest mb-1">Aktive Abos</p>
+                <h2 id="active-count" class="text-4xl font-black text-slate-800 dark:text-white">0</h2>
+            </div>
+        </section>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <!-- Form Side -->
+            <div class="lg:col-span-4">
+                <div class="sticky top-8">
+                    <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <h3 class="text-lg font-bold mb-6 flex items-center">
+                            <span class="w-1.5 h-6 bg-indigo-600 rounded-full mr-3"></span>
+                            Neues Abo
+                        </h3>
+                        <form id="add-form" class="space-y-5" onsubmit="addSubscription(event)">
+                            <div>
+                                <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Name des Dienstes</label>
+                                <input type="text" name="name" placeholder="z.B. Netflix, Spotify" required class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Preis (€)</label>
+                                <input type="number" name="price" step="0.01" placeholder="9.99" required class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white">
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Zyklus</label>
+                                    <select name="cycle" class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white appearance-none">
+                                        <option value="Monthly">Monat</option>
+                                        <option value="Yearly">Jahr</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Status</label>
+                                    <select name="status" class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white appearance-none">
+                                        <option value="Active">Aktiv</option>
+                                        <option value="Canceled">Gekündigt</option>
+                                        <option value="Pending">Läuft aus</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <button type="submit" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl shadow-lg shadow-indigo-500/20 transition-all transform active:scale-95 flex items-center justify-center space-x-2">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+                                <span>Hinzufügen</span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- List Side -->
+            <div class="lg:col-span-8">
+                <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+                    <div class="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                        <h3 class="text-lg font-bold">Deine Abonnements</h3>
+                        <span id="list-counter" class="text-xs font-bold px-2 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded-lg">0 Gesamt</span>
+                    </div>
+                    <div id="sub-list" class="divide-y divide-slate-50 dark:divide-slate-800/50 max-h-[600px] overflow-y-auto custom-scrollbar">
+                        <!-- List items will be rendered here -->
+                        <div class="p-20 text-center flex flex-col items-center">
+                            <div class="w-16 h-16 bg-slate-50 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-300 mb-4">
+                                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" /></svg>
+                            </div>
+                            <p class="text-slate-400 font-medium italic">Noch keine Abonnements eingetragen.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
         let subscriptions = [];
-
-        // DOM Elementleri
-        let elements = {};
-
-        // Renk Paleti (Avatarlar için)
-        const colors = ['bg-indigo-500', 'bg-emerald-500', 'bg-rose-500', 'bg-amber-500', 'bg-sky-500', 'bg-violet-500', 'bg-fuchsia-500'];
+        const colors = ['bg-rose-500', 'bg-indigo-500', 'bg-emerald-500', 'bg-amber-500', 'bg-sky-500', 'bg-violet-500', 'bg-fuchsia-500'];
 
         /**
-         * Başlatma İşlemi
+         * Abonnement hinzufügen
          */
-        async function init() {
-            // UI Elementlerini Seç
-            elements = {
-                loading: document.getElementById('loading'),
-                main: document.getElementById('main-content'),
-                list: document.getElementById('subscription-list'),
-                form: document.getElementById('add-sub-form'),
-                monthly: document.getElementById('summary-monthly'),
-                yearly: document.getElementById('summary-yearly'),
-                count: document.getElementById('summary-count'),
-                themeToggle: document.getElementById('theme-toggle'),
-                exportBtn: document.getElementById('export-btn'),
-                userLabel: document.getElementById('user-label')
+        function addSubscription(e) {
+            e.preventDefault();
+            const form = e.target;
+            const newSub = {
+                id: Date.now(),
+                name: form.name.value.trim(),
+                price: parseFloat(form.price.value),
+                cycle: form.cycle.value,
+                status: form.status.value,
+                createdAt: new Date()
             };
 
-            try {
-                app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = getFirestore(app);
-
-                // Auth Akışı
-                onAuthStateChanged(auth, async (user) => {
-                    if (user) {
-                        userId = user.uid;
-                        elements.userLabel.textContent = `ID: ${userId.substring(0, 8)}...`;
-                        setupDataListener();
-                    } else {
-                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                            await signInWithCustomToken(auth, __initial_auth_token);
-                        } else {
-                            await signInAnonymously(auth);
-                        }
-                    }
-                });
-            } catch (err) {
-                console.error("Başlatma hatası:", err);
-                elements.loading.innerHTML = `<p class="text-red-500">Bağlantı Hatası: Lütfen sayfayı yenileyin.</p>`;
-            }
-
-            // Event Listeners
-            elements.form.addEventListener('submit', handleAdd);
-            elements.themeToggle.addEventListener('click', toggleTheme);
-            elements.exportBtn.addEventListener('click', exportCSV);
-            
-            // Başlangıç Teması
-            if (localStorage.theme === 'light') document.documentElement.classList.remove('dark');
+            subscriptions.unshift(newSub);
+            form.reset();
+            renderUI();
         }
 
         /**
-         * Firestore Dinleyicisi
+         * Abonnement löschen
          */
-        function setupDataListener() {
-            const colRef = collection(db, 'artifacts', appId, 'users', userId, 'subscriptions');
-            // Not: Basit sorgu kuralı gereği orderBy kullanmıyoruz (index gerektirebilir)
-            onSnapshot(colRef, (snapshot) => {
-                subscriptions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                renderUI();
-            }, (err) => console.error("Veri okuma hatası:", err));
+        function deleteSubscription(id) {
+            subscriptions = subscriptions.filter(s => s.id !== id);
+            renderUI();
         }
 
         /**
-         * UI Güncelleme
+         * Status umschalten
+         */
+        function toggleStatus(id) {
+            const sub = subscriptions.find(s => s.id === id);
+            if (sub) {
+                const states = ['Active', 'Pending', 'Canceled'];
+                const nextIdx = (states.indexOf(sub.status) + 1) % states.length;
+                sub.status = states[nextIdx];
+                renderUI();
+            }
+        }
+
+        /**
+         * UI rendern
          */
         function renderUI() {
-            elements.loading.classList.add('hidden');
-            elements.main.classList.remove('hidden');
-            
-            // Listeyi Temizle
-            elements.list.innerHTML = '';
-            
+            const listEl = document.getElementById('sub-list');
+            const monthlyEl = document.getElementById('total-monthly');
+            const yearlyEl = document.getElementById('total-yearly');
+            const countEl = document.getElementById('active-count');
+            const counterEl = document.getElementById('list-counter');
+
+            if (subscriptions.length === 0) {
+                listEl.innerHTML = `
+                    <div class="p-20 text-center flex flex-col items-center">
+                        <div class="w-16 h-16 bg-slate-50 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-300 mb-4">
+                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" /></svg>
+                        </div>
+                        <p class="text-slate-400 font-medium italic">Noch keine Abonnements eingetragen.</p>
+                    </div>
+                `;
+                monthlyEl.textContent = '0,00 €';
+                yearlyEl.textContent = '0,00 €';
+                countEl.textContent = '0';
+                counterEl.textContent = '0 Gesamt';
+                return;
+            }
+
             let totalMonthly = 0;
             let activeCount = 0;
 
-            if (subscriptions.length === 0) {
-                elements.list.innerHTML = `<div class="text-center py-12 text-gray-400">Henüz abonelik eklenmedi.</div>`;
-            }
-
-            subscriptions.forEach(sub => {
-                const price = parseFloat(sub.price) || 0;
-                const isActive = sub.status === 'Active';
+            listEl.innerHTML = subscriptions.map(sub => {
+                const isActive = sub.status === 'Active' || sub.status === 'Pending';
+                const price = parseFloat(sub.price);
                 
                 if (isActive) {
                     activeCount++;
                     totalMonthly += (sub.cycle === 'Monthly' ? price : price / 12);
                 }
 
-                const firstChar = sub.name.charAt(0).toUpperCase();
-                const bgColor = colors[sub.name.length % colors.length];
+                const colorClass = colors[sub.name.length % colors.length];
+                const statusLabel = sub.status === 'Active' ? 'Aktiv' : (sub.status === 'Pending' ? 'Läuft aus' : 'Gekündigt');
+                const statusColor = sub.status === 'Active' ? 'text-emerald-500 bg-emerald-500/10' : (sub.status === 'Pending' ? 'text-amber-500 bg-amber-500/10' : 'text-slate-400 bg-slate-400/10');
 
-                const item = document.createElement('div');
-                item.className = 'flex items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 hover:shadow-md transition-all group';
-                item.innerHTML = `
-                    <div class="flex items-center space-x-4">
-                        <div class="w-12 h-12 ${bgColor} rounded-full flex items-center justify-center text-white font-bold text-xl shadow-inner">
-                            ${firstChar}
+                return `
+                    <div class="p-5 flex items-center justify-between group hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                        <div class="flex items-center space-x-4">
+                            <div class="w-12 h-12 ${colorClass} rounded-2xl flex items-center justify-center text-white font-bold text-xl shadow-inner">
+                                ${sub.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-slate-800 dark:text-white">${sub.name}</h4>
+                                <div class="flex items-center space-x-2 mt-1">
+                                    <span class="text-xs font-bold px-2 py-0.5 rounded-md ${statusColor}">${statusLabel}</span>
+                                    <span class="text-xs text-slate-400">${sub.cycle === 'Monthly' ? 'Monatlich' : 'Jährlich'}</span>
+                                </div>
+                            </div>
                         </div>
-                        <div>
-                            <h3 class="font-bold text-gray-900 dark:text-white">${sub.name}</h3>
-                            <p class="text-sm text-gray-500">${price.toFixed(2)} TL / ${sub.cycle === 'Monthly' ? 'Aylık' : 'Yıllık'}</p>
+                        <div class="flex items-center space-x-6">
+                            <div class="text-right">
+                                <p class="font-black text-lg text-slate-900 dark:text-white">${price.toFixed(2)} €</p>
+                                <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">${sub.cycle === 'Monthly' ? 'Pro Monat' : 'Pro Jahr'}</p>
+                            </div>
+                            <div class="flex space-x-2">
+                                <button onclick="toggleStatus(${sub.id})" class="p-2 text-slate-300 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-xl transition-all" title="Status ändern">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                </button>
+                                <button onclick="deleteSubscription(${sub.id})" class="p-2 text-slate-300 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-xl transition-all" title="Löschen">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                    <div class="flex items-center space-x-2">
-                        <button onclick="window.toggleStatus('${sub.id}', '${sub.status}')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${isActive ? 'bg-amber-100 text-amber-700 hover:bg-amber-200' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'}">
-                            ${isActive ? 'Durdur' : 'Aktifleştir'}
-                        </button>
-                        <button onclick="window.deleteItem('${sub.id}')" class="p-2 text-gray-400 hover:text-red-500 transition-colors">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                        </button>
                     </div>
                 `;
-                elements.list.appendChild(item);
-            });
+            }).join('');
 
-            // Özetleri Güncelle
-            elements.monthly.textContent = `${totalMonthly.toFixed(2)} TL`;
-            elements.yearly.textContent = `${(totalMonthly * 12).toFixed(2)} TL`;
-            elements.count.textContent = activeCount;
+            monthlyEl.textContent = totalMonthly.toLocaleString('de-DE', { minimumFractionDigits: 2 }) + ' €';
+            yearlyEl.textContent = (totalMonthly * 12).toLocaleString('de-DE', { minimumFractionDigits: 2 }) + ' €';
+            countEl.textContent = activeCount;
+            counterEl.textContent = `${subscriptions.length} Gesamt`;
         }
 
         /**
-         * Yeni Ekleme
+         * CSV Export
          */
-        async function handleAdd(e) {
-            e.preventDefault();
-            const data = {
-                name: elements.form.name.value,
-                price: parseFloat(elements.form.price.value),
-                cycle: elements.form.cycle.value,
-                status: elements.form.status.value,
-                createdAt: new Date().toISOString()
-            };
-
-            try {
-                await addDoc(collection(db, 'artifacts', appId, 'users', userId, 'subscriptions'), data);
-                elements.form.reset();
-            } catch (err) { console.error("Ekleme hatası:", err); }
-        }
-
-        /**
-         * Durum Değiştir (Global erişim için window'a bağlandı)
-         */
-        window.toggleStatus = async (id, current) => {
-            const next = current === 'Active' ? 'Canceled' : 'Active';
-            const docRef = doc(db, 'artifacts', appId, 'users', userId, 'subscriptions', id);
-            await updateDoc(docRef, { status: next });
-        };
-
-        /**
-         * Silme
-         */
-        window.deleteItem = async (id) => {
-            const docRef = doc(db, 'artifacts', appId, 'users', userId, 'subscriptions', id);
-            await deleteDoc(docRef);
-        };
-
-        /**
-         * Tema Değiştir
-         */
-        function toggleTheme() {
-            const isDark = document.documentElement.classList.toggle('dark');
-            localStorage.theme = isDark ? 'dark' : 'light';
-        }
-
-        /**
-         * CSV Dışa Aktar
-         */
-        function exportCSV() {
+        function exportToCSV() {
             if (subscriptions.length === 0) return;
-            const headers = ["Abonelik", "Fiyat", "Dongu", "Durum"];
+            const headers = ["Name", "Preis", "Zyklus", "Status"];
             const rows = subscriptions.map(s => [
-                `"${s.name}"`,
-                s.price,
-                `"${s.cycle === 'Monthly' ? 'Aylik' : 'Yillik'}"`,
-                `"${s.status === 'Active' ? 'Aktif' : 'Iptal'}"`
+                s.name, s.price, s.cycle, s.status
             ].join(","));
             
             const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = url;
-            a.download = `aboneliklerim_${new Date().toISOString().slice(0,10)}.csv`;
-            document.body.appendChild(a);
+            a.setAttribute('href', url);
+            a.setAttribute('download', `submanager_export_${new Date().toISOString().split('T')[0]}.csv`);
             a.click();
-            document.body.removeChild(a);
         }
 
-        document.addEventListener('DOMContentLoaded', init);
+        /**
+         * CSV Import
+         */
+        function importFromCSV(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const text = event.target.result;
+                const lines = text.split('\n');
+                const imported = [];
+
+                // Header überspringen
+                for (let i = 1; i < lines.length; i++) {
+                    const parts = lines[i].split(',');
+                    if (parts.length >= 4) {
+                        imported.push({
+                            id: Date.now() + i,
+                            name: parts[0].trim(),
+                            price: parseFloat(parts[1]),
+                            cycle: parts[2].trim(),
+                            status: parts[3].trim(),
+                            createdAt: new Date()
+                        });
+                    }
+                }
+
+                if (imported.length > 0) {
+                    subscriptions = [...imported, ...subscriptions];
+                    renderUI();
+                    alert(imported.length + " Abonnements erfolgreich importiert!");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        /**
+         * Dark Mode Toggle
+         */
+        function toggleDarkMode() {
+            document.documentElement.classList.toggle('dark');
+        }
+
+        // Init
+        renderUI();
     </script>
+</body>
+</html>
+
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SubManager - Lokal & Sicher</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
     <style>
         body { font-family: 'Inter', sans-serif; }
-        .dark-mode-transition { transition: background-color 0.3s, color 0.3s; }
-        ::-webkit-scrollbar { width: 6px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
-        .dark ::-webkit-scrollbar-thumb { background: #4b5563; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #6366f1; border-radius: 10px; }
     </style>
 </head>
-<body class="bg-slate-50 dark:bg-slate-950 min-h-screen dark-mode-transition">
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white min-h-screen transition-colors duration-300">
 
-    <!-- Loading -->
-    <div id="loading" class="fixed inset-0 flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 z-50">
-        <div class="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
-        <p class="mt-4 font-medium text-slate-500">Yükleniyor...</p>
-    </div>
-
-    <!-- Main -->
-    <div id="main-content" class="hidden">
-        <header class="sticky top-0 z-40 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-            <div class="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center">
-                <div class="flex items-center space-x-2">
-                    <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white shadow-lg shadow-indigo-500/30">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    </div>
-                    <h1 class="text-xl font-extrabold bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">SubManager</h1>
+    <div id="app" class="max-w-5xl mx-auto px-4 py-8">
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-center mb-10 gap-4">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
                 </div>
-                <div class="flex items-center space-x-4">
-                    <span id="user-label" class="text-xs font-mono text-slate-400 hidden sm:inline"></span>
-                    <button id="theme-toggle" class="p-2 bg-slate-100 dark:bg-slate-800 rounded-full hover:scale-110 transition-transform">
-                        <svg class="w-5 h-5 dark:hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path></svg>
-                        <svg class="w-5 h-5 hidden dark:block text-yellow-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd"></path></svg>
-                    </button>
-                </div>
+                <h1 class="text-2xl font-black tracking-tight">SubManager<span class="text-indigo-600">.</span></h1>
+            </div>
+            
+            <div class="flex items-center space-x-3">
+                <button onclick="toggleDarkMode()" class="p-2.5 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
+                    <svg id="sun-icon" class="w-5 h-5 hidden dark:block text-yellow-400" fill="currentColor" viewBox="0 0 20 20"><path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0z"></path></svg>
+                    <svg id="moon-icon" class="w-5 h-5 dark:hidden text-slate-600" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path></svg>
+                </button>
+                <div class="h-8 w-[1px] bg-slate-200 dark:bg-slate-800 hidden md:block"></div>
+                <input type="file" id="csv-import" accept=".csv" class="hidden" onchange="importFromCSV(event)">
+                <button onclick="document.getElementById('csv-import').click()" class="flex items-center space-x-2 text-sm font-bold text-indigo-600 dark:text-indigo-400 hover:opacity-80 px-3 py-2 rounded-lg transition-all">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
+                    <span>Import</span>
+                </button>
+                <button onclick="exportToCSV()" class="flex items-center space-x-2 text-sm font-bold text-emerald-600 dark:text-emerald-400 hover:opacity-80 px-3 py-2 rounded-lg transition-all">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                    <span>Export</span>
+                </button>
             </div>
         </header>
 
-        <main class="max-w-5xl mx-auto px-4 py-8">
-            <!-- Summary -->
-            <section class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-                <div class="bg-indigo-600 rounded-3xl p-6 text-white shadow-xl shadow-indigo-500/20">
-                    <p class="text-indigo-100 text-sm font-medium">Toplam Aylık</p>
-                    <h2 id="summary-monthly" class="text-3xl font-bold mt-1">0.00 TL</h2>
-                </div>
-                <div class="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-200 dark:border-slate-800">
-                    <p class="text-slate-400 text-sm font-medium">Yıllık Tahmini</p>
-                    <h2 id="summary-yearly" class="text-3xl font-bold mt-1 text-slate-800 dark:text-white">0.00 TL</h2>
-                </div>
-                <div class="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-200 dark:border-slate-800">
-                    <p class="text-slate-400 text-sm font-medium">Aktif Abonelik</p>
-                    <h2 id="summary-count" class="text-3xl font-bold mt-1 text-slate-800 dark:text-white">0</h2>
-                </div>
-            </section>
+        <!-- Stats Overview -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+            <div class="bg-indigo-600 rounded-3xl p-6 text-white shadow-xl shadow-indigo-500/20 transform hover:scale-[1.02] transition-transform">
+                <p class="text-indigo-100 text-xs font-bold uppercase tracking-widest mb-1">Monatliche Kosten</p>
+                <h2 id="total-monthly" class="text-4xl font-black">0,00 €</h2>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <p class="text-slate-400 dark:text-slate-500 text-xs font-bold uppercase tracking-widest mb-1">Jährlich (geschätzt)</p>
+                <h2 id="total-yearly" class="text-4xl font-black text-slate-800 dark:text-white">0,00 €</h2>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <p class="text-slate-400 dark:text-slate-500 text-xs font-bold uppercase tracking-widest mb-1">Aktive Abos</p>
+                <h2 id="active-count" class="text-4xl font-black text-slate-800 dark:text-white">0</h2>
+            </div>
+        </section>
 
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
-                <!-- Form -->
-                <div class="lg:col-span-4">
-                    <div class="sticky top-24">
-                        <h2 class="text-lg font-bold mb-4 dark:text-white flex items-center">
-                            <svg class="w-5 h-5 mr-2 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
-                            Yeni Ekle
-                        </h2>
-                        <form id="add-sub-form" class="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <!-- Form Side -->
+            <div class="lg:col-span-4">
+                <div class="sticky top-8">
+                    <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <h3 class="text-lg font-bold mb-6 flex items-center">
+                            <span class="w-1.5 h-6 bg-indigo-600 rounded-full mr-3"></span>
+                            Neues Abo
+                        </h3>
+                        <form id="add-form" class="space-y-5" onsubmit="addSubscription(event)">
                             <div>
-                                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Abonelik Adı</label>
-                                <input name="name" type="text" placeholder="Spotify, Netflix..." required class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 transition-all dark:text-white">
+                                <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Name des Dienstes</label>
+                                <input type="text" name="name" placeholder="z.B. Netflix, Spotify" required class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white">
                             </div>
                             <div>
-                                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Fiyat (TL)</label>
-                                <input name="price" type="number" step="0.01" placeholder="99.90" required class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 transition-all dark:text-white">
+                                <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Preis (€)</label>
+                                <input type="number" name="price" step="0.01" placeholder="9.99" required class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white">
                             </div>
                             <div class="grid grid-cols-2 gap-4">
                                 <div>
-                                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Döngü</label>
-                                    <select name="cycle" class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 dark:text-white">
-                                        <option value="Monthly">Aylık</option>
-                                        <option value="Yearly">Yıllık</option>
+                                    <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Zyklus</label>
+                                    <select name="cycle" class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white appearance-none">
+                                        <option value="Monthly">Monat</option>
+                                        <option value="Yearly">Jahr</option>
                                     </select>
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Durum</label>
-                                    <select name="status" class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 dark:text-white">
-                                        <option value="Active">Aktif</option>
-                                        <option value="Canceled">İptal</option>
+                                    <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Status</label>
+                                    <select name="status" class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white appearance-none">
+                                        <option value="Active">Aktiv</option>
+                                        <option value="Canceled">Gekündigt</option>
+                                        <option value="Pending">Läuft aus</option>
                                     </select>
                                 </div>
                             </div>
-                            <button type="submit" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl shadow-lg shadow-indigo-500/20 transition-all transform hover:-translate-y-1">
-                                Aboneliği Kaydet
+                            <button type="submit" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl shadow-lg shadow-indigo-500/20 transition-all transform active:scale-95 flex items-center justify-center space-x-2">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+                                <span>Hinzufügen</span>
                             </button>
                         </form>
                     </div>
                 </div>
+            </div>
 
-                <!-- List -->
-                <div class="lg:col-span-8">
-                    <div class="flex items-center justify-between mb-4">
-                        <h2 class="text-lg font-bold dark:text-white">Aboneliklerim</h2>
-                        <button id="export-btn" class="flex items-center space-x-2 text-sm font-bold text-emerald-600 hover:text-emerald-700 transition-colors">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
-                            <span>CSV İndir</span>
-                        </button>
+            <!-- List Side -->
+            <div class="lg:col-span-8">
+                <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+                    <div class="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                        <h3 class="text-lg font-bold">Deine Abonnements</h3>
+                        <span id="list-counter" class="text-xs font-bold px-2 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded-lg">0 Gesamt</span>
                     </div>
-                    <div id="subscription-list" class="space-y-4">
-                        <!-- Items dynamically injected -->
+                    <div id="sub-list" class="divide-y divide-slate-50 dark:divide-slate-800/50 max-h-[600px] overflow-y-auto custom-scrollbar">
+                        <!-- List items will be rendered here -->
+                        <div class="p-20 text-center flex flex-col items-center">
+                            <div class="w-16 h-16 bg-slate-50 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-300 mb-4">
+                                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" /></svg>
+                            </div>
+                            <p class="text-slate-400 font-medium italic">Noch keine Abonnements eingetragen.</p>
+                        </div>
                     </div>
                 </div>
             </div>
-        </main>
+        </div>
     </div>
 
+    <script>
+        let subscriptions = [];
+        const colors = ['bg-rose-500', 'bg-indigo-500', 'bg-emerald-500', 'bg-amber-500', 'bg-sky-500', 'bg-violet-500', 'bg-fuchsia-500'];
+
+        /**
+         * Abonnement hinzufügen
+         */
+        function addSubscription(e) {
+            e.preventDefault();
+            const form = e.target;
+            const newSub = {
+                id: Date.now(),
+                name: form.name.value.trim(),
+                price: parseFloat(form.price.value),
+                cycle: form.cycle.value,
+                status: form.status.value,
+                createdAt: new Date()
+            };
+
+            subscriptions.unshift(newSub);
+            form.reset();
+            renderUI();
+        }
+
+        /**
+         * Abonnement löschen
+         */
+        function deleteSubscription(id) {
+            subscriptions = subscriptions.filter(s => s.id !== id);
+            renderUI();
+        }
+
+        /**
+         * Status umschalten
+         */
+        function toggleStatus(id) {
+            const sub = subscriptions.find(s => s.id === id);
+            if (sub) {
+                const states = ['Active', 'Pending', 'Canceled'];
+                const nextIdx = (states.indexOf(sub.status) + 1) % states.length;
+                sub.status = states[nextIdx];
+                renderUI();
+            }
+        }
+
+        /**
+         * UI rendern
+         */
+        function renderUI() {
+            const listEl = document.getElementById('sub-list');
+            const monthlyEl = document.getElementById('total-monthly');
+            const yearlyEl = document.getElementById('total-yearly');
+            const countEl = document.getElementById('active-count');
+            const counterEl = document.getElementById('list-counter');
+
+            if (subscriptions.length === 0) {
+                listEl.innerHTML = `
+                    <div class="p-20 text-center flex flex-col items-center">
+                        <div class="w-16 h-16 bg-slate-50 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-300 mb-4">
+                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" /></svg>
+                        </div>
+                        <p class="text-slate-400 font-medium italic">Noch keine Abonnements eingetragen.</p>
+                    </div>
+                `;
+                monthlyEl.textContent = '0,00 €';
+                yearlyEl.textContent = '0,00 €';
+                countEl.textContent = '0';
+                counterEl.textContent = '0 Gesamt';
+                return;
+            }
+
+            let totalMonthly = 0;
+            let activeCount = 0;
+
+            listEl.innerHTML = subscriptions.map(sub => {
+                const isActive = sub.status === 'Active' || sub.status === 'Pending';
+                const price = parseFloat(sub.price);
+                
+                if (isActive) {
+                    activeCount++;
+                    totalMonthly += (sub.cycle === 'Monthly' ? price : price / 12);
+                }
+
+                const colorClass = colors[sub.name.length % colors.length];
+                const statusLabel = sub.status === 'Active' ? 'Aktiv' : (sub.status === 'Pending' ? 'Läuft aus' : 'Gekündigt');
+                const statusColor = sub.status === 'Active' ? 'text-emerald-500 bg-emerald-500/10' : (sub.status === 'Pending' ? 'text-amber-500 bg-amber-500/10' : 'text-slate-400 bg-slate-400/10');
+
+                return `
+                    <div class="p-5 flex items-center justify-between group hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                        <div class="flex items-center space-x-4">
+                            <div class="w-12 h-12 ${colorClass} rounded-2xl flex items-center justify-center text-white font-bold text-xl shadow-inner">
+                                ${sub.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-slate-800 dark:text-white">${sub.name}</h4>
+                                <div class="flex items-center space-x-2 mt-1">
+                                    <span class="text-xs font-bold px-2 py-0.5 rounded-md ${statusColor}">${statusLabel}</span>
+                                    <span class="text-xs text-slate-400">${sub.cycle === 'Monthly' ? 'Monatlich' : 'Jährlich'}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center space-x-6">
+                            <div class="text-right">
+                                <p class="font-black text-lg text-slate-900 dark:text-white">${price.toFixed(2)} €</p>
+                                <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">${sub.cycle === 'Monthly' ? 'Pro Monat' : 'Pro Jahr'}</p>
+                            </div>
+                            <div class="flex space-x-2">
+                                <button onclick="toggleStatus(${sub.id})" class="p-2 text-slate-300 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-xl transition-all" title="Status ändern">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                </button>
+                                <button onclick="deleteSubscription(${sub.id})" class="p-2 text-slate-300 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-xl transition-all" title="Löschen">
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            monthlyEl.textContent = totalMonthly.toLocaleString('de-DE', { minimumFractionDigits: 2 }) + ' €';
+            yearlyEl.textContent = (totalMonthly * 12).toLocaleString('de-DE', { minimumFractionDigits: 2 }) + ' €';
+            countEl.textContent = activeCount;
+            counterEl.textContent = `${subscriptions.length} Gesamt`;
+        }
+
+        /**
+         * CSV Export
+         */
+        function exportToCSV() {
+            if (subscriptions.length === 0) return;
+            const headers = ["Name", "Preis", "Zyklus", "Status"];
+            const rows = subscriptions.map(s => [
+                s.name, s.price, s.cycle, s.status
+            ].join(","));
+            
+            const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.setAttribute('href', url);
+            a.setAttribute('download', `submanager_export_${new Date().toISOString().split('T')[0]}.csv`);
+            a.click();
+        }
+
+        /**
+         * CSV Import
+         */
+        function importFromCSV(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const text = event.target.result;
+                const lines = text.split('\n');
+                const imported = [];
+
+                // Header überspringen
+                for (let i = 1; i < lines.length; i++) {
+                    const parts = lines[i].split(',');
+                    if (parts.length >= 4) {
+                        imported.push({
+                            id: Date.now() + i,
+                            name: parts[0].trim(),
+                            price: parseFloat(parts[1]),
+                            cycle: parts[2].trim(),
+                            status: parts[3].trim(),
+                            createdAt: new Date()
+                        });
+                    }
+                }
+
+                if (imported.length > 0) {
+                    subscriptions = [...imported, ...subscriptions];
+                    renderUI();
+                    alert(imported.length + " Abonnements erfolgreich importiert!");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        /**
+         * Dark Mode Toggle
+         */
+        function toggleDarkMode() {
+            document.documentElement.classList.toggle('dark');
+        }
+
+        // Init
+        renderUI();
+    </script>
 </body>
 </html>
+
 
