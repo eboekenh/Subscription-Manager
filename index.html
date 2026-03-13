@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Abonelik Yöneticisi Pro</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            signInWithCustomToken, 
+            onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            addDoc, 
+            updateDoc, 
+            deleteDoc, 
+            onSnapshot, 
+            collection, 
+            query,
+            orderBy 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Yapılandırma ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'sub-manager-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' 
+            ? JSON.parse(__firebase_config) 
+            : { apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "" };
+
+        let app, db, auth, userId;
+        let subscriptions = [];
+
+        // DOM Elementleri
+        let elements = {};
+
+        // Renk Paleti (Avatarlar için)
+        const colors = ['bg-indigo-500', 'bg-emerald-500', 'bg-rose-500', 'bg-amber-500', 'bg-sky-500', 'bg-violet-500', 'bg-fuchsia-500'];
+
+        /**
+         * Başlatma İşlemi
+         */
+        async function init() {
+            // UI Elementlerini Seç
+            elements = {
+                loading: document.getElementById('loading'),
+                main: document.getElementById('main-content'),
+                list: document.getElementById('subscription-list'),
+                form: document.getElementById('add-sub-form'),
+                monthly: document.getElementById('summary-monthly'),
+                yearly: document.getElementById('summary-yearly'),
+                count: document.getElementById('summary-count'),
+                themeToggle: document.getElementById('theme-toggle'),
+                exportBtn: document.getElementById('export-btn'),
+                userLabel: document.getElementById('user-label')
+            };
+
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // Auth Akışı
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        elements.userLabel.textContent = `ID: ${userId.substring(0, 8)}...`;
+                        setupDataListener();
+                    } else {
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    }
+                });
+            } catch (err) {
+                console.error("Başlatma hatası:", err);
+                elements.loading.innerHTML = `<p class="text-red-500">Bağlantı Hatası: Lütfen sayfayı yenileyin.</p>`;
+            }
+
+            // Event Listeners
+            elements.form.addEventListener('submit', handleAdd);
+            elements.themeToggle.addEventListener('click', toggleTheme);
+            elements.exportBtn.addEventListener('click', exportCSV);
+            
+            // Başlangıç Teması
+            if (localStorage.theme === 'light') document.documentElement.classList.remove('dark');
+        }
+
+        /**
+         * Firestore Dinleyicisi
+         */
+        function setupDataListener() {
+            const colRef = collection(db, 'artifacts', appId, 'users', userId, 'subscriptions');
+            // Not: Basit sorgu kuralı gereği orderBy kullanmıyoruz (index gerektirebilir)
+            onSnapshot(colRef, (snapshot) => {
+                subscriptions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                renderUI();
+            }, (err) => console.error("Veri okuma hatası:", err));
+        }
+
+        /**
+         * UI Güncelleme
+         */
+        function renderUI() {
+            elements.loading.classList.add('hidden');
+            elements.main.classList.remove('hidden');
+            
+            // Listeyi Temizle
+            elements.list.innerHTML = '';
+            
+            let totalMonthly = 0;
+            let activeCount = 0;
+
+            if (subscriptions.length === 0) {
+                elements.list.innerHTML = `<div class="text-center py-12 text-gray-400">Henüz abonelik eklenmedi.</div>`;
+            }
+
+            subscriptions.forEach(sub => {
+                const price = parseFloat(sub.price) || 0;
+                const isActive = sub.status === 'Active';
+                
+                if (isActive) {
+                    activeCount++;
+                    totalMonthly += (sub.cycle === 'Monthly' ? price : price / 12);
+                }
+
+                const firstChar = sub.name.charAt(0).toUpperCase();
+                const bgColor = colors[sub.name.length % colors.length];
+
+                const item = document.createElement('div');
+                item.className = 'flex items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 hover:shadow-md transition-all group';
+                item.innerHTML = `
+                    <div class="flex items-center space-x-4">
+                        <div class="w-12 h-12 ${bgColor} rounded-full flex items-center justify-center text-white font-bold text-xl shadow-inner">
+                            ${firstChar}
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-gray-900 dark:text-white">${sub.name}</h3>
+                            <p class="text-sm text-gray-500">${price.toFixed(2)} TL / ${sub.cycle === 'Monthly' ? 'Aylık' : 'Yıllık'}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <button onclick="window.toggleStatus('${sub.id}', '${sub.status}')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${isActive ? 'bg-amber-100 text-amber-700 hover:bg-amber-200' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200'}">
+                            ${isActive ? 'Durdur' : 'Aktifleştir'}
+                        </button>
+                        <button onclick="window.deleteItem('${sub.id}')" class="p-2 text-gray-400 hover:text-red-500 transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                        </button>
+                    </div>
+                `;
+                elements.list.appendChild(item);
+            });
+
+            // Özetleri Güncelle
+            elements.monthly.textContent = `${totalMonthly.toFixed(2)} TL`;
+            elements.yearly.textContent = `${(totalMonthly * 12).toFixed(2)} TL`;
+            elements.count.textContent = activeCount;
+        }
+
+        /**
+         * Yeni Ekleme
+         */
+        async function handleAdd(e) {
+            e.preventDefault();
+            const data = {
+                name: elements.form.name.value,
+                price: parseFloat(elements.form.price.value),
+                cycle: elements.form.cycle.value,
+                status: elements.form.status.value,
+                createdAt: new Date().toISOString()
+            };
+
+            try {
+                await addDoc(collection(db, 'artifacts', appId, 'users', userId, 'subscriptions'), data);
+                elements.form.reset();
+            } catch (err) { console.error("Ekleme hatası:", err); }
+        }
+
+        /**
+         * Durum Değiştir (Global erişim için window'a bağlandı)
+         */
+        window.toggleStatus = async (id, current) => {
+            const next = current === 'Active' ? 'Canceled' : 'Active';
+            const docRef = doc(db, 'artifacts', appId, 'users', userId, 'subscriptions', id);
+            await updateDoc(docRef, { status: next });
+        };
+
+        /**
+         * Silme
+         */
+        window.deleteItem = async (id) => {
+            const docRef = doc(db, 'artifacts', appId, 'users', userId, 'subscriptions', id);
+            await deleteDoc(docRef);
+        };
+
+        /**
+         * Tema Değiştir
+         */
+        function toggleTheme() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            localStorage.theme = isDark ? 'dark' : 'light';
+        }
+
+        /**
+         * CSV Dışa Aktar
+         */
+        function exportCSV() {
+            if (subscriptions.length === 0) return;
+            const headers = ["Abonelik", "Fiyat", "Dongu", "Durum"];
+            const rows = subscriptions.map(s => [
+                `"${s.name}"`,
+                s.price,
+                `"${s.cycle === 'Monthly' ? 'Aylik' : 'Yillik'}"`,
+                `"${s.status === 'Active' ? 'Aktif' : 'Iptal'}"`
+            ].join(","));
+            
+            const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `aboneliklerim_${new Date().toISOString().slice(0,10)}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .dark-mode-transition { transition: background-color 0.3s, color 0.3s; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
+        .dark ::-webkit-scrollbar-thumb { background: #4b5563; }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 min-h-screen dark-mode-transition">
+
+    <!-- Loading -->
+    <div id="loading" class="fixed inset-0 flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 z-50">
+        <div class="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+        <p class="mt-4 font-medium text-slate-500">Yükleniyor...</p>
+    </div>
+
+    <!-- Main -->
+    <div id="main-content" class="hidden">
+        <header class="sticky top-0 z-40 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+            <div class="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center">
+                <div class="flex items-center space-x-2">
+                    <div class="w-8 h-8 bg-indigo-600 rounded-lg flex items-center justify-center text-white shadow-lg shadow-indigo-500/30">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    </div>
+                    <h1 class="text-xl font-extrabold bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">SubManager</h1>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span id="user-label" class="text-xs font-mono text-slate-400 hidden sm:inline"></span>
+                    <button id="theme-toggle" class="p-2 bg-slate-100 dark:bg-slate-800 rounded-full hover:scale-110 transition-transform">
+                        <svg class="w-5 h-5 dark:hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path></svg>
+                        <svg class="w-5 h-5 hidden dark:block text-yellow-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" clip-rule="evenodd"></path></svg>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-5xl mx-auto px-4 py-8">
+            <!-- Summary -->
+            <section class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+                <div class="bg-indigo-600 rounded-3xl p-6 text-white shadow-xl shadow-indigo-500/20">
+                    <p class="text-indigo-100 text-sm font-medium">Toplam Aylık</p>
+                    <h2 id="summary-monthly" class="text-3xl font-bold mt-1">0.00 TL</h2>
+                </div>
+                <div class="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-200 dark:border-slate-800">
+                    <p class="text-slate-400 text-sm font-medium">Yıllık Tahmini</p>
+                    <h2 id="summary-yearly" class="text-3xl font-bold mt-1 text-slate-800 dark:text-white">0.00 TL</h2>
+                </div>
+                <div class="bg-white dark:bg-slate-800 rounded-3xl p-6 shadow-sm border border-slate-200 dark:border-slate-800">
+                    <p class="text-slate-400 text-sm font-medium">Aktif Abonelik</p>
+                    <h2 id="summary-count" class="text-3xl font-bold mt-1 text-slate-800 dark:text-white">0</h2>
+                </div>
+            </section>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                <!-- Form -->
+                <div class="lg:col-span-4">
+                    <div class="sticky top-24">
+                        <h2 class="text-lg font-bold mb-4 dark:text-white flex items-center">
+                            <svg class="w-5 h-5 mr-2 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" /></svg>
+                            Yeni Ekle
+                        </h2>
+                        <form id="add-sub-form" class="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Abonelik Adı</label>
+                                <input name="name" type="text" placeholder="Spotify, Netflix..." required class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 transition-all dark:text-white">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Fiyat (TL)</label>
+                                <input name="price" type="number" step="0.01" placeholder="99.90" required class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 transition-all dark:text-white">
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Döngü</label>
+                                    <select name="cycle" class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 dark:text-white">
+                                        <option value="Monthly">Aylık</option>
+                                        <option value="Yearly">Yıllık</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Durum</label>
+                                    <select name="status" class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 dark:text-white">
+                                        <option value="Active">Aktif</option>
+                                        <option value="Canceled">İptal</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <button type="submit" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-2xl shadow-lg shadow-indigo-500/20 transition-all transform hover:-translate-y-1">
+                                Aboneliği Kaydet
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- List -->
+                <div class="lg:col-span-8">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-lg font-bold dark:text-white">Aboneliklerim</h2>
+                        <button id="export-btn" class="flex items-center space-x-2 text-sm font-bold text-emerald-600 hover:text-emerald-700 transition-colors">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                            <span>CSV İndir</span>
+                        </button>
+                    </div>
+                    <div id="subscription-list" class="space-y-4">
+                        <!-- Items dynamically injected -->
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+</body>
+</html>
+
