@@ -75,7 +75,7 @@
                             </div>
                             <div>
                                 <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">Preis (€)</label>
-                                <input type="number" name="price" step="0.01" placeholder="9.99" required class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white">
+                                <input type="number" name="price" min="0" step="0.01" placeholder="9.99" required class="w-full bg-slate-50 dark:bg-slate-800/50 border-none rounded-2xl p-4 focus:ring-2 focus:ring-indigo-500 transition-all outline-none dark:text-white">
                             </div>
                             <div class="grid grid-cols-2 gap-4">
                                 <div>
@@ -126,6 +126,36 @@
 
     <script>
         let subscriptions = [];
+        const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c =>
+            ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+        const csvValue = value => {
+            const str = String(value ?? '');
+            // Guard spreadsheet formula injection in downloaded CSV files.
+            const safe = /^[\s]*[=+\-@]|^[\t\r]/.test(str) ? "'" + str : str;
+            return '"' + safe.replace(/"/g, '""') + '"';
+        };
+        function parseCSV(text) {
+            const rows = []; let row = [], cell = '', quoted = false;
+            const source = String(text).replace(/^\uFEFF/, '');
+            for (let j = 0; j < source.length; j++) {
+                const c = source[j];
+                if (quoted) {
+                    if (c === '"' && source[j + 1] === '"') { cell += '"'; j++; }
+                    else if (c === '"') quoted = false;
+                    else cell += c;
+                } else if (c === '"' && !cell) { quoted = true; }
+                else if (c === ',') { row.push(cell); cell = ''; }
+                else if (c === '\n' || c === '\r') {
+                    if (c === '\r' && source[j + 1] === '\n') j++;
+                    row.push(cell); if (row.some(v => v.trim())) rows.push(row);
+                    row = []; cell = '';
+                } else cell += c;
+            }
+            if (quoted) throw new Error('Unvollständige CSV-Anführungszeichen');
+            row.push(cell); if (row.some(v => v.trim())) rows.push(row);
+            return rows;
+        }
+
         const colors = ['bg-rose-500', 'bg-indigo-500', 'bg-emerald-500', 'bg-amber-500', 'bg-sky-500', 'bg-violet-500', 'bg-fuchsia-500'];
 
         /**
@@ -143,6 +173,7 @@
                 createdAt: new Date()
             };
 
+            if (!newSub.name || !Number.isFinite(newSub.price) || newSub.price < 0) { alert("Bitte einen gültigen Namen und Preis eingeben."); return; }
             subscriptions.unshift(newSub);
             form.reset();
             renderUI();
@@ -215,10 +246,10 @@
                     <div class="p-5 flex items-center justify-between group hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
                         <div class="flex items-center space-x-4">
                             <div class="w-12 h-12 ${colorClass} rounded-2xl flex items-center justify-center text-white font-bold text-xl shadow-inner">
-                                ${sub.name.charAt(0).toUpperCase()}
+                                ${escapeHtml(sub.name.charAt(0).toUpperCase())}
                             </div>
                             <div>
-                                <h4 class="font-bold text-slate-800 dark:text-white">${sub.name}</h4>
+                                <h4 class="font-bold text-slate-800 dark:text-white">${escapeHtml(sub.name)}</h4>
                                 <div class="flex items-center space-x-2 mt-1">
                                     <span class="text-xs font-bold px-2 py-0.5 rounded-md ${statusColor}">${statusLabel}</span>
                                     <span class="text-xs text-slate-400">${sub.cycle === 'Monthly' ? 'Monatlich' : 'Jährlich'}</span>
@@ -257,7 +288,7 @@
             const headers = ["Name", "Preis", "Zyklus", "Status"];
             const rows = subscriptions.map(s => [
                 s.name, s.price, s.cycle, s.status
-            ].join(","));
+            ].map(csvValue).join(","));
             
             const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -277,30 +308,25 @@
 
             const reader = new FileReader();
             reader.onload = function(event) {
-                const text = event.target.result;
-                const lines = text.split('\n');
+                let rows;
+                try { rows = parseCSV(event.target.result); }
+                catch { alert("Die CSV-Datei konnte nicht gelesen werden."); return; }
                 const imported = [];
-
-                // Header überspringen
-                for (let i = 1; i < lines.length; i++) {
-                    const parts = lines[i].split(',');
-                    if (parts.length >= 4) {
-                        imported.push({
-                            id: Date.now() + i,
-                            name: parts[0].trim(),
-                            price: parseFloat(parts[1]),
-                            cycle: parts[2].trim(),
-                            status: parts[3].trim(),
-                            createdAt: new Date()
-                        });
-                    }
+                for (const parts of rows.slice(1)) {
+                    if (parts.length !== 4) continue;
+                    const name = parts[0].trim();
+                    const price = Number(parts[1].trim());
+                    const cycle = parts[2].trim(), status = parts[3].trim();
+                    if (!name || !parts[1].trim() || !Number.isFinite(price) || price < 0 ||
+                        !['Monthly','Yearly'].includes(cycle) || !['Active','Pending','Canceled'].includes(status)) continue;
+                    imported.push({id: Date.now() + imported.length, name, price, cycle, status, createdAt: new Date()});
                 }
-
                 if (imported.length > 0) {
                     subscriptions = [...imported, ...subscriptions];
                     renderUI();
                     alert(imported.length + " Abonnements erfolgreich importiert!");
-                }
+                } else { alert("Keine gültigen Abonnements in der CSV-Datei gefunden."); }
+                e.target.value = "";
             };
             reader.readAsText(file);
         }
